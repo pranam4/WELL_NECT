@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from database import get_db
 from model import Hospital
+from service_model import Service
+from availability_model import HospitalServiceAvailability
 
 
 app = FastAPI(
@@ -16,6 +18,10 @@ app = FastAPI(
     version="1.0.0",
 )
 
+
+# ------------------------------------------------------------
+# General
+# ------------------------------------------------------------
 
 @app.get("/", tags=["General"])
 def home():
@@ -34,6 +40,19 @@ def health_check():
     }
 
 
+@app.get("/about", tags=["General"])
+def about():
+    return {
+        "name": "WellNect",
+        "version": "1.0.0",
+        "purpose": "Hospital Service Comparison and Navigation",
+    }
+
+
+# ------------------------------------------------------------
+# Database
+# ------------------------------------------------------------
+
 @app.get("/health/database", tags=["Database"])
 def database_health(db: Session = Depends(get_db)):
     try:
@@ -51,14 +70,40 @@ def database_health(db: Session = Depends(get_db)):
         }
 
 
-@app.get("/about", tags=["General"])
-def about():
-    return {
-        "name": "WellNect",
-        "version": "1.0.0",
-        "purpose": "Hospital Service Comparison and Navigation",
-    }
+@app.get("/database/status", tags=["Database"])
+def database_status(db: Session = Depends(get_db)):
+    """
+    Return database integration status and record counts.
+    """
 
+    try:
+        hospitals_count = db.query(Hospital).count()
+        services_count = db.query(Service).count()
+        availability_count = (
+            db.query(HospitalServiceAvailability).count()
+        )
+
+        return {
+            "status": "healthy",
+            "database": "PostgreSQL",
+            "tables": {
+                "hospitals": hospitals_count,
+                "services": services_count,
+                "availability": availability_count,
+            },
+        }
+
+    except Exception as error:
+        return {
+            "status": "unhealthy",
+            "database": "PostgreSQL",
+            "error": str(error),
+        }
+
+
+# ------------------------------------------------------------
+# Hospitals
+# ------------------------------------------------------------
 
 @app.get("/hospitals", tags=["Hospitals"])
 def get_hospitals(db: Session = Depends(get_db)):
