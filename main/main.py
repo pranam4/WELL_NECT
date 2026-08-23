@@ -6,15 +6,19 @@ Member 1:
 
 Member 2:
     Hospital search API
+
+Member 3:
+    Service availability filter API
 """
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import get_db
 from model import Hospital
 from hospital_search import search_hospitals
+from availability_search import find_hospitals_by_services
 
 
 # ============================================================
@@ -23,7 +27,9 @@ from hospital_search import search_hospitals
 
 app = FastAPI(
     title="WellNect API",
-    description="Hospital Service Comparison and Navigation Platform",
+    description=(
+        "Hospital Service Comparison and Navigation Platform"
+    ),
     version="1.0.0",
 )
 
@@ -32,7 +38,10 @@ app = FastAPI(
 # General
 # ============================================================
 
-@app.get("/", tags=["General"])
+@app.get(
+    "/",
+    tags=["General"],
+)
 def home():
     return {
         "project": "WellNect",
@@ -41,7 +50,10 @@ def home():
     }
 
 
-@app.get("/health", tags=["General"])
+@app.get(
+    "/health",
+    tags=["General"],
+)
 def health_check():
     return {
         "status": "healthy",
@@ -49,12 +61,17 @@ def health_check():
     }
 
 
-@app.get("/about", tags=["General"])
+@app.get(
+    "/about",
+    tags=["General"],
+)
 def about():
     return {
         "name": "WellNect",
         "version": "1.0.0",
-        "purpose": "Hospital Service Comparison and Navigation",
+        "purpose": (
+            "Hospital Service Comparison and Navigation"
+        ),
     }
 
 
@@ -62,10 +79,17 @@ def about():
 # Database
 # ============================================================
 
-@app.get("/health/database", tags=["Database"])
+@app.get(
+    "/health/database",
+    tags=["Database"],
+)
 def database_health(
     db: Session = Depends(get_db),
 ):
+    """
+    Check whether the PostgreSQL database is reachable.
+    """
+
     try:
         db.execute(text("SELECT 1"))
 
@@ -74,14 +98,19 @@ def database_health(
             "database": "PostgreSQL",
         }
 
-    except Exception:
+    except Exception as error:
+
         return {
             "status": "unhealthy",
             "database": "PostgreSQL",
+            "error": str(error),
         }
 
 
-@app.get("/database/status", tags=["Database"])
+@app.get(
+    "/database/status",
+    tags=["Database"],
+)
 def database_status(
     db: Session = Depends(get_db),
 ):
@@ -90,22 +119,26 @@ def database_status(
     """
 
     try:
+
         db.execute(text("SELECT 1"))
 
         hospital_count = (
             db.query(Hospital).count()
         )
 
-        # Import inside the function to keep model loading clean.
         from service_model import Service
-        from availability_model import HospitalServiceAvailability
+        from availability_model import (
+            HospitalServiceAvailability,
+        )
 
         service_count = (
             db.query(Service).count()
         )
 
         availability_count = (
-            db.query(HospitalServiceAvailability).count()
+            db.query(
+                HospitalServiceAvailability
+            ).count()
         )
 
         return {
@@ -114,11 +147,14 @@ def database_status(
             "records": {
                 "hospitals": hospital_count,
                 "services": service_count,
-                "availability_mappings": availability_count,
+                "availability_mappings": (
+                    availability_count
+                ),
             },
         }
 
     except Exception as error:
+
         return {
             "status": "unhealthy",
             "database": "PostgreSQL",
@@ -178,6 +214,46 @@ def search_hospital_endpoint(
 
 
 # ============================================================
+# Member 3 - Service Availability Search
+# ============================================================
+
+@app.get(
+    "/availability/search",
+    tags=["Availability"],
+)
+def search_availability_endpoint(
+    services: list[str] = Query(
+        ...,
+        description=(
+            "Required services. "
+            "Example: MRI, Emergency"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Find hospitals where ALL requested services
+    are marked as Available.
+
+    Example:
+
+        /availability/search?services=MRI&services=Emergency
+
+    The hospital must have:
+
+        MRI       -> Available
+        Emergency -> Available
+
+    to appear in the result.
+    """
+
+    return find_hospitals_by_services(
+        db=db,
+        services=services,
+    )
+
+
+# ============================================================
 # Get Hospital By ID
 # ============================================================
 
@@ -202,6 +278,7 @@ def get_hospital(
     )
 
     if hospital is None:
+
         return {
             "status": "not_found",
             "message": (
