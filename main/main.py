@@ -9,16 +9,33 @@ Member 2:
 
 Member 3:
     Service availability filter API
+
+Member 8:
+    Hospital comparison API
 """
 
-from fastapi import Depends, FastAPI, Query
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+)
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import get_db
 from model import Hospital
+
 from hospital_search import search_hospitals
-from availability_search import find_hospitals_by_services
+
+from availability_search import (
+    find_hospitals_by_services,
+)
+
+from comparison_engine import (
+    compare_hospitals,
+)
 
 
 # ============================================================
@@ -91,6 +108,7 @@ def database_health(
     """
 
     try:
+
         db.execute(text("SELECT 1"))
 
         return {
@@ -127,6 +145,7 @@ def database_status(
         )
 
         from service_model import Service
+
         from availability_model import (
             HospitalServiceAvailability,
         )
@@ -190,7 +209,8 @@ def get_hospitals(
 # Member 2 - Hospital Search
 #
 # IMPORTANT:
-# This route must be BEFORE /hospitals/{hospital_id}
+# This route must be BEFORE
+# /hospitals/{hospital_id}
 # ============================================================
 
 @app.get(
@@ -203,7 +223,8 @@ def search_hospital_endpoint(
     db: Session = Depends(get_db),
 ):
     """
-    Search hospitals by name, city, address, or contact.
+    Search hospitals by name, city,
+    address, or contact.
     """
 
     return search_hospitals(
@@ -237,7 +258,9 @@ def search_availability_endpoint(
 
     Example:
 
-        /availability/search?services=MRI&services=Emergency
+        /availability/search
+        ?services=MRI
+        &services=Emergency
 
     The hospital must have:
 
@@ -251,6 +274,72 @@ def search_availability_endpoint(
         db=db,
         services=services,
     )
+
+
+# ============================================================
+# Member 8 - Hospital Comparison
+#
+# IMPORTANT:
+# This route must be BEFORE
+# /hospitals/{hospital_id}
+# ============================================================
+
+@app.get(
+    "/hospitals/compare",
+    tags=["Hospitals"],
+)
+def compare_hospital_endpoint(
+    ids: list[int] = Query(
+        ...,
+        description=(
+            "Hospital IDs to compare. "
+            "Minimum 2 and maximum 4."
+        ),
+    ),
+    services: list[str] | None = Query(
+        None,
+        description=(
+            "Optional requested medical services. "
+            "Example: MRI, Emergency"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Compare 2 to 4 hospitals.
+
+    The comparison considers:
+
+    - Hospital information
+    - Hospital rating
+    - Requested service availability
+    - Service match percentage
+    - Comparison ranking
+
+    Example:
+
+        /hospitals/compare
+        ?ids=2
+        &ids=3
+        &ids=4
+        &services=MRI
+        &services=Emergency
+    """
+
+    try:
+
+        return compare_hospitals(
+            db=db,
+            hospital_ids=ids,
+            services=services,
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
 
 
 # ============================================================
