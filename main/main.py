@@ -12,6 +12,12 @@ Member 3:
 
 Member 8:
     Hospital comparison API
+
+Member 9:
+    Location foundation
+
+Member 10:
+    Nearby hospital logic
 """
 
 from fastapi import (
@@ -35,6 +41,24 @@ from availability_search import (
 
 from comparison_engine import (
     compare_hospitals,
+)
+
+
+# ============================================================
+# Member 9 - Location Service
+# ============================================================
+
+from location_service import (
+    get_location_data,
+)
+
+
+# ============================================================
+# Member 10 - Nearby Hospital Logic
+# ============================================================
+
+from nearby_hospitals import (
+    find_nearby_hospitals,
 )
 
 
@@ -332,6 +356,104 @@ def compare_hospital_endpoint(
             db=db,
             hospital_ids=ids,
             services=services,
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+
+# ============================================================
+# Member 9 - Location Foundation
+# ============================================================
+
+@app.get(
+    "/location",
+    tags=["Location"],
+)
+def location_endpoint(
+    latitude: float = Query(
+        ...,
+        description="User latitude",
+    ),
+    longitude: float = Query(
+        ...,
+        description="User longitude",
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Accept user latitude and longitude
+    and return hospital coordinates stored
+    in the database.
+
+    Example:
+
+        /location?latitude=12.9716&longitude=77.5946
+    """
+
+    return get_location_data(
+        db=db,
+        latitude=latitude,
+        longitude=longitude,
+    )
+
+
+# ============================================================
+# Member 10 - Nearby Hospitals
+#
+# IMPORTANT:
+# This route must be BEFORE
+# /hospitals/{hospital_id}
+# ============================================================
+
+@app.get(
+    "/hospitals/nearby",
+    tags=["Location"],
+)
+def nearby_hospitals_endpoint(
+    latitude: float = Query(
+        ...,
+        description="User latitude",
+    ),
+    longitude: float = Query(
+        ...,
+        description="User longitude",
+    ),
+    radius_km: float = Query(
+        ...,
+        gt=0,
+        description=(
+            "Search radius in kilometres. "
+            "Example: 5, 10, 25, 50"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Find hospitals within the radius selected
+    by the user.
+
+    Example:
+
+        /hospitals/nearby
+        ?latitude=12.9716
+        &longitude=77.5946
+        &radius_km=10
+
+    Results are sorted from nearest to farthest.
+    """
+
+    try:
+
+        return find_nearby_hospitals(
+            db=db,
+            latitude=latitude,
+            longitude=longitude,
+            radius_km=radius_km,
         )
 
     except ValueError as error:
