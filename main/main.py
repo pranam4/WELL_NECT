@@ -18,6 +18,9 @@ Member 9:
 
 Member 10:
     Nearby hospital logic
+
+Member 11:
+    Smart hospital ranking
 """
 
 from fastapi import (
@@ -43,22 +46,16 @@ from comparison_engine import (
     compare_hospitals,
 )
 
-
-# ============================================================
-# Member 9 - Location Service
-# ============================================================
-
 from location_service import (
     get_location_data,
 )
 
-
-# ============================================================
-# Member 10 - Nearby Hospital Logic
-# ============================================================
-
 from nearby_hospitals import (
     find_nearby_hospitals,
+)
+
+from ranking_engine import (
+    rank_hospitals,
 )
 
 
@@ -84,6 +81,7 @@ app = FastAPI(
     tags=["General"],
 )
 def home():
+
     return {
         "project": "WellNect",
         "tagline": "Find. Compare. Connect.",
@@ -96,6 +94,7 @@ def home():
     tags=["General"],
 )
 def health_check():
+
     return {
         "status": "healthy",
         "message": "WellNect backend is running successfully",
@@ -107,6 +106,7 @@ def health_check():
     tags=["General"],
 )
 def about():
+
     return {
         "name": "WellNect",
         "version": "1.0.0",
@@ -279,19 +279,6 @@ def search_availability_endpoint(
     """
     Find hospitals where ALL requested services
     are marked as Available.
-
-    Example:
-
-        /availability/search
-        ?services=MRI
-        &services=Emergency
-
-    The hospital must have:
-
-        MRI       -> Available
-        Emergency -> Available
-
-    to appear in the result.
     """
 
     return find_hospitals_by_services(
@@ -331,23 +318,6 @@ def compare_hospital_endpoint(
 ):
     """
     Compare 2 to 4 hospitals.
-
-    The comparison considers:
-
-    - Hospital information
-    - Hospital rating
-    - Requested service availability
-    - Service match percentage
-    - Comparison ranking
-
-    Example:
-
-        /hospitals/compare
-        ?ids=2
-        &ids=3
-        &ids=4
-        &services=MRI
-        &services=Emergency
     """
 
     try:
@@ -389,10 +359,6 @@ def location_endpoint(
     Accept user latitude and longitude
     and return hospital coordinates stored
     in the database.
-
-    Example:
-
-        /location?latitude=12.9716&longitude=77.5946
     """
 
     return get_location_data(
@@ -436,15 +402,6 @@ def nearby_hospitals_endpoint(
     """
     Find hospitals within the radius selected
     by the user.
-
-    Example:
-
-        /hospitals/nearby
-        ?latitude=12.9716
-        &longitude=77.5946
-        &radius_km=10
-
-    Results are sorted from nearest to farthest.
     """
 
     try:
@@ -454,6 +411,73 @@ def nearby_hospitals_endpoint(
             latitude=latitude,
             longitude=longitude,
             radius_km=radius_km,
+        )
+
+    except ValueError as error:
+
+        raise HTTPException(
+            status_code=400,
+            detail=str(error),
+        )
+
+
+# ============================================================
+# Member 11 - Smart Hospital Ranking
+#
+# IMPORTANT:
+# This route must be BEFORE
+# /hospitals/{hospital_id}
+# ============================================================
+
+@app.get(
+    "/hospitals/ranked",
+    tags=["Recommendation"],
+)
+def ranked_hospital_endpoint(
+    latitude: float = Query(
+        ...,
+        description="User latitude",
+    ),
+    longitude: float = Query(
+        ...,
+        description="User longitude",
+    ),
+    radius_km: float = Query(
+        ...,
+        gt=0,
+        description=(
+            "Search radius in kilometres. "
+            "Example: 5, 10, 25, 50"
+        ),
+    ),
+    services: list[str] = Query(
+        ...,
+        description=(
+            "Required medical services. "
+            "Example: MRI, Emergency"
+        ),
+    ),
+    db: Session = Depends(get_db),
+):
+    """
+    Rank hospitals according to:
+
+    1. Service suitability
+    2. Distance
+    3. Hospital rating
+
+    Hospitals must have ALL requested services
+    marked as Available.
+    """
+
+    try:
+
+        return rank_hospitals(
+            db=db,
+            latitude=latitude,
+            longitude=longitude,
+            radius_km=radius_km,
+            services=services,
         )
 
     except ValueError as error:
