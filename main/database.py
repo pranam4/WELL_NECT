@@ -63,11 +63,15 @@ def get_db():
 # ------------------------------------------------------------
 def register_models():
     from service_model import Service
-    from model import Hospital
+    from model import Hospital, User
     from availability_model import HospitalServiceAvailability
 
-    return Hospital, Service, HospitalServiceAvailability
-
+    return (
+        Hospital,
+        User,
+        Service,
+        HospitalServiceAvailability,
+    )
 # ------------------------------------------------------------
 # Create tables
 # ------------------------------------------------------------
