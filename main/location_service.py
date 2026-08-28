@@ -7,8 +7,9 @@ Provides:
     3. Hospital distance calculation
     4. Real hospital website URLs
     5. Google Maps location URLs
+    6. Hospital-quality filtering
 
-The Google API key is read from the environment:
+Google API key:
     GOOGLE_MAPS_API_KEY
 """
 
@@ -61,7 +62,7 @@ def calculate_distance_km(
     longitude2: float,
 ) -> float:
     """
-    Calculate the distance between two coordinates
+    Calculate distance between two coordinates
     using the Haversine formula.
     """
 
@@ -97,6 +98,269 @@ def calculate_distance_km(
 
 
 # ============================================================
+# TEXT NORMALIZATION
+# ============================================================
+
+def normalize_text(value: Optional[str]) -> str:
+    """
+    Normalize text for reliable filtering.
+    """
+
+    if not value:
+        return ""
+
+    return " ".join(
+        value.lower().strip().split()
+    )
+
+
+# ============================================================
+# HOSPITAL FILTERING
+# ============================================================
+
+def is_valid_hospital(place: dict) -> bool:
+    """
+    Decide whether a Google Places result is suitable
+    for WellNect's hospital list.
+
+    We intentionally remove businesses that are clearly
+    clinics, pharmacies, dental centers, eye clinics,
+    Ayurveda centers, diagnostic labs, etc.
+    """
+
+    primary_type = normalize_text(
+        place.get("primaryType")
+    )
+
+    display_name = (
+        place.get("displayName") or {}
+    )
+
+    name = normalize_text(
+        display_name.get("text")
+    )
+
+    address = normalize_text(
+        place.get("formattedAddress")
+    )
+
+    combined_text = (
+        f"{name} {address}"
+    )
+
+    # --------------------------------------------------------
+    # Google primary type must indicate hospital
+    # --------------------------------------------------------
+
+    if primary_type not in {
+        "hospital",
+        "medical_center",
+    }:
+
+        return False
+
+    # --------------------------------------------------------
+    # Clearly non-hospital businesses
+    # --------------------------------------------------------
+
+    excluded_words = [
+        "pharmacy",
+        "medical shop",
+        "medical store",
+        "chemist",
+        "drug store",
+        "dental",
+        "dentist",
+        "dental clinic",
+        "eye clinic",
+        "eye care",
+        "optical",
+        "opticals",
+        "optician",
+        "ayurveda",
+        "ayurvedic clinic",
+        "homeopathy",
+        "homeopathic clinic",
+        "physiotherapy",
+        "physio clinic",
+        "chiropractic",
+        "chiropractor",
+        "dermatology clinic",
+        "skin clinic",
+        "beauty clinic",
+        "wellness center",
+        "wellness centre",
+        "diagnostic center",
+        "diagnostic centre",
+        "diagnostic lab",
+        "laboratory",
+        "pathology lab",
+        "pathology laboratory",
+        "fertility clinic",
+        "pain clinic",
+        "piles clinic",
+        "fissure clinic",
+        "fistula clinic",
+        "doctor clinic",
+        "specialist clinic",
+        "polyclinic",
+        "individual practice",
+        "home care",
+        "physician clinic",
+    ]
+
+    for word in excluded_words:
+
+        if word in combined_text:
+
+            return False
+
+    return True
+
+
+# ============================================================
+# SERVICE RELEVANCE
+# ============================================================
+
+def service_is_relevant(
+    place: dict,
+    service: Optional[str],
+) -> bool:
+    """
+    Determine whether a hospital is reasonably relevant
+    to the requested medical service.
+
+    IMPORTANT:
+        We do not claim that a hospital definitely offers
+        a service merely because it is nearby.
+
+    For common hospital-wide services such as Cardiology,
+    Neurology, Orthopedics, etc., a general/multispeciality
+    hospital is considered a reasonable result.
+
+    This function is intentionally conservative.
+    """
+
+    if not service:
+
+        return True
+
+    service_text = normalize_text(service)
+
+    display_name = (
+        place.get("displayName") or {}
+    )
+
+    name = normalize_text(
+        display_name.get("text")
+    )
+
+    address = normalize_text(
+        place.get("formattedAddress")
+    )
+
+    searchable_text = (
+        f"{name} {address}"
+    )
+
+    # --------------------------------------------------------
+    # Generic hospital services
+    #
+    # Nearby hospitals are reasonable candidates.
+    # The frontend must NOT label them as confirmed service
+    # providers unless the backend/database confirms it.
+    # --------------------------------------------------------
+
+    broad_services = {
+        "cardiology",
+        "neurology",
+        "orthopedics",
+        "orthopaedics",
+        "general medicine",
+        "emergency care",
+        "critical care",
+        "oncology",
+        "pediatrics",
+        "paediatrics",
+        "gynecology",
+        "gynaecology",
+        "radiology",
+        "general surgery",
+        "pulmonology",
+        "nephrology",
+        "infectious disease",
+    }
+
+    if service_text in broad_services:
+
+        return True
+
+    # --------------------------------------------------------
+    # Direct keyword matching for specific services
+    # --------------------------------------------------------
+
+    service_keywords = {
+        "mri": [
+            "mri",
+            "magnetic resonance",
+        ],
+
+        "ct scan": [
+            "ct",
+            "ct scan",
+            "computed tomography",
+        ],
+
+        "ct": [
+            "ct",
+            "ct scan",
+            "computed tomography",
+        ],
+
+        "dentistry": [
+            "dental",
+            "dentist",
+        ],
+
+        "ent": [
+            "ent",
+            "ear nose throat",
+            "otorhinolaryngology",
+        ],
+
+        "dermatology": [
+            "dermatology",
+            "skin",
+        ],
+
+        "ophthalmology": [
+            "ophthalmology",
+            "eye",
+            "vision",
+        ],
+
+        "pathology": [
+            "pathology",
+            "laboratory",
+            "diagnostic",
+        ],
+    }
+
+    keywords = service_keywords.get(
+        service_text
+    )
+
+    if not keywords:
+
+        return True
+
+    return any(
+        keyword in searchable_text
+        for keyword in keywords
+    )
+
+
+# ============================================================
 # GOOGLE PLACES SEARCH
 # ============================================================
 
@@ -108,13 +372,16 @@ def find_nearby_hospitals(
     service: Optional[str] = None,
 ):
     """
-    Find real hospitals near the supplied coordinates.
+    Find real nearby hospitals using Google Places API.
 
-    Data comes from Google Places API.
-
-    radius:
-        kilometers
+    Results are filtered so obvious clinics, pharmacies,
+    dental centers, eye clinics, Ayurveda centers, etc.
+    are not presented as hospitals.
     """
+
+    # --------------------------------------------------------
+    # API KEY
+    # --------------------------------------------------------
 
     api_key = os.getenv(
         "GOOGLE_MAPS_API_KEY"
@@ -127,7 +394,23 @@ def find_nearby_hospitals(
         )
 
     # --------------------------------------------------------
-    # Protect the API from excessively large searches
+    # Validate coordinates
+    # --------------------------------------------------------
+
+    if not -90 <= latitude <= 90:
+
+        raise ValueError(
+            "Invalid latitude."
+        )
+
+    if not -180 <= longitude <= 180:
+
+        raise ValueError(
+            "Invalid longitude."
+        )
+
+    # --------------------------------------------------------
+    # Radius
     # --------------------------------------------------------
 
     radius_km = max(
@@ -145,22 +428,28 @@ def find_nearby_hospitals(
         "includedTypes": [
             "hospital"
         ],
+
         "maxResultCount": 20,
+
         "locationRestriction": {
             "circle": {
                 "center": {
                     "latitude": latitude,
                     "longitude": longitude,
                 },
+
                 "radius": radius_meters,
             }
         },
+
         "rankPreference": "DISTANCE",
     }
 
     headers = {
         "Content-Type": "application/json",
+
         "X-Goog-Api-Key": api_key,
+
         "X-Goog-FieldMask": (
             "places.id,"
             "places.displayName,"
@@ -174,9 +463,14 @@ def find_nearby_hospitals(
             "places.userRatingCount,"
             "places.businessStatus,"
             "places.currentOpeningHours,"
-            "places.primaryType"
+            "places.primaryType,"
+            "places.types"
         ),
     }
+
+    # --------------------------------------------------------
+    # Request
+    # --------------------------------------------------------
 
     try:
 
@@ -190,7 +484,8 @@ def find_nearby_hospitals(
     except requests.RequestException as error:
 
         raise ValueError(
-            f"Unable to connect to Google Places: {error}"
+            "Unable to connect to Google Places: "
+            f"{error}"
         )
 
     # --------------------------------------------------------
@@ -200,9 +495,11 @@ def find_nearby_hospitals(
     if not response.ok:
 
         try:
+
             google_error = response.json()
 
         except Exception:
+
             google_error = response.text
 
         raise ValueError(
@@ -210,13 +507,19 @@ def find_nearby_hospitals(
             f"{google_error}"
         )
 
+    # --------------------------------------------------------
+    # Parse JSON
+    # --------------------------------------------------------
+
     try:
+
         data = response.json()
 
     except Exception as error:
 
         raise ValueError(
-            f"Invalid response from Google Places: {error}"
+            "Invalid response from Google Places: "
+            f"{error}"
         )
 
     places = data.get(
@@ -226,11 +529,34 @@ def find_nearby_hospitals(
 
     hospitals = []
 
-    # --------------------------------------------------------
-    # Convert Google results into WellNect format
-    # --------------------------------------------------------
+    # ========================================================
+    # PROCESS RESULTS
+    # ========================================================
 
     for place in places:
+
+        # ----------------------------------------------------
+        # Hospital filtering
+        # ----------------------------------------------------
+
+        if not is_valid_hospital(place):
+
+            continue
+
+        # ----------------------------------------------------
+        # Service relevance
+        # ----------------------------------------------------
+
+        if not service_is_relevant(
+            place,
+            service,
+        ):
+
+            continue
+
+        # ----------------------------------------------------
+        # Coordinates
+        # ----------------------------------------------------
 
         location = place.get(
             "location",
@@ -249,7 +575,12 @@ def find_nearby_hospitals(
             hospital_latitude is None
             or hospital_longitude is None
         ):
+
             continue
+
+        # ----------------------------------------------------
+        # Distance
+        # ----------------------------------------------------
 
         distance = calculate_distance_km(
             latitude,
@@ -258,23 +589,23 @@ def find_nearby_hospitals(
             hospital_longitude,
         )
 
-        display_name = place.get(
-            "displayName",
-            {},
+        # ----------------------------------------------------
+        # Name
+        # ----------------------------------------------------
+
+        display_name = (
+            place.get("displayName")
+            or {}
         )
 
-        hospital_name = display_name.get(
-            "text",
-            "Hospital",
+        hospital_name = (
+            display_name.get("text")
+            or "Hospital"
         )
 
-        website = place.get(
-            "websiteUri"
-        )
-
-        maps_url = place.get(
-            "googleMapsUri"
-        )
+        # ----------------------------------------------------
+        # Contact
+        # ----------------------------------------------------
 
         phone = (
             place.get(
@@ -285,63 +616,160 @@ def find_nearby_hospitals(
             )
         )
 
-        opening_hours = place.get(
-            "currentOpeningHours",
-            {},
+        # ----------------------------------------------------
+        # Website
+        # ----------------------------------------------------
+
+        website = place.get(
+            "websiteUri"
         )
+
+        # ----------------------------------------------------
+        # Google Maps
+        # ----------------------------------------------------
+
+        maps_url = place.get(
+            "googleMapsUri"
+        )
+
+        # ----------------------------------------------------
+        # Opening hours
+        # ----------------------------------------------------
+
+        opening_hours = (
+            place.get(
+                "currentOpeningHours"
+            )
+            or {}
+        )
+
+        # ----------------------------------------------------
+        # Types
+        # ----------------------------------------------------
+
+        place_types = place.get(
+            "types",
+            [],
+        )
+
+        # ----------------------------------------------------
+        # IMPORTANT:
+        #
+        # We do NOT automatically say:
+        #
+        # "✓ Cardiology"
+        #
+        # because Google returned a hospital.
+        #
+        # Instead, we expose the requested service as
+        # "requested_service" and mark it as unverified.
+        #
+        # Your database/service availability system can
+        # later confirm the actual service.
+        # ----------------------------------------------------
 
         hospitals.append(
             {
                 "id": place.get("id"),
+
                 "name": hospital_name,
+
                 "address": place.get(
                     "formattedAddress"
                 ),
-                "latitude": hospital_latitude,
-                "longitude": hospital_longitude,
+
+                "latitude": (
+                    hospital_latitude
+                ),
+
+                "longitude": (
+                    hospital_longitude
+                ),
+
                 "phone": phone,
+
                 "website": website,
+
                 "google_maps_url": maps_url,
+
                 "rating": place.get(
                     "rating"
                 ),
-                "user_rating_count": place.get(
-                    "userRatingCount"
+
+                "user_rating_count": (
+                    place.get(
+                        "userRatingCount"
+                    )
                 ),
-                "business_status": place.get(
-                    "businessStatus"
+
+                "business_status": (
+                    place.get(
+                        "businessStatus"
+                    )
                 ),
-                "primary_type": place.get(
-                    "primaryType"
+
+                "primary_type": (
+                    place.get(
+                        "primaryType"
+                    )
                 ),
+
+                "types": place_types,
+
                 "distance_km": distance,
-                "open_now": opening_hours.get(
-                    "openNow"
+
+                "open_now": (
+                    opening_hours.get(
+                        "openNow"
+                    )
                 ),
+
+                "requested_service": service,
+
+                "service_verified": False,
             }
         )
 
-    # --------------------------------------------------------
-    # Sort by nearest first
-    # --------------------------------------------------------
+    # ========================================================
+    # SORT
+    # ========================================================
 
     hospitals.sort(
-        key=lambda hospital: hospital.get(
-            "distance_km",
-            float("inf"),
+        key=lambda hospital: (
+            hospital.get(
+                "distance_km",
+                float("inf"),
+            ),
+
+            -(
+                hospital.get(
+                    "rating"
+                )
+                or 0
+            ),
         )
     )
 
+    # ========================================================
+    # RETURN
+    # ========================================================
+
     return {
         "status": "success",
+
         "source": "Google Places",
+
         "user_location": {
             "latitude": latitude,
             "longitude": longitude,
         },
+
         "radius_km": radius_km,
+
         "service": service,
+
         "count": len(hospitals),
+
         "hospitals": hospitals,
     }
 
@@ -358,8 +786,6 @@ def get_location_data(
     """
     Return the user's coordinates and hospitals stored
     in the WellNect database.
-
-    This preserves the existing database functionality.
     """
 
     hospitals = (
@@ -375,9 +801,13 @@ def get_location_data(
         hospital_locations.append(
             {
                 "id": hospital.id,
+
                 "name": hospital.name,
+
                 "city": hospital.city,
+
                 "latitude": hospital.latitude,
+
                 "longitude": hospital.longitude,
             }
         )
@@ -387,5 +817,6 @@ def get_location_data(
             "latitude": latitude,
             "longitude": longitude,
         },
+
         "hospitals": hospital_locations,
     }

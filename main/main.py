@@ -1,19 +1,21 @@
 """
 WellNect - FastAPI Application
 
-Members 1-12:
+Hospital Service Comparison and Navigation Platform
+
+Backend modules:
     Member 1  - FastAPI foundation
     Member 2  - Hospital search
     Member 3  - Service availability
     Member 8  - Hospital comparison
     Member 9  - Location foundation
-    Member 10 - Nearby hospital search / radius
+    Member 10 - Nearby hospital search
     Member 11 - Smart hospital ranking
     Member 12 - Route / navigation
+    Member 13 - Frontend integration
 
-Member 13:
-    Frontend integration
-    No additional backend authentication required.
+Authentication:
+    Frontend demo login only.
 """
 
 from fastapi import (
@@ -23,87 +25,118 @@ from fastapi import (
     Query,
 )
 
+from fastapi.middleware.cors import CORSMiddleware
+
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from database import get_db
 from model import Hospital
 
-# ------------------------------------------------------------
-# Member 2 - Hospital Search
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 2 - HOSPITAL SEARCH
+# ============================================================
 
 from hospital_search import search_hospitals
 
-# ------------------------------------------------------------
-# Member 3 - Service Availability
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 3 - SERVICE AVAILABILITY
+# ============================================================
 
 from availability_search import (
     find_hospitals_by_services,
 )
 
-# ------------------------------------------------------------
-# Member 8 - Hospital Comparison
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 8 - HOSPITAL COMPARISON
+# ============================================================
 
 from comparison_engine import (
     compare_hospitals,
 )
 
-# ------------------------------------------------------------
-# Member 9 / 10 - Location
-# ------------------------------------------------------------
-#
-# These imports assume your location implementation is in
-# location_service.py.
-#
-# If your existing file uses different names, send me that
-# file and I will match it exactly.
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 9 / 10 - LOCATION + NEARBY HOSPITALS
+# ============================================================
 
 try:
+
     from location_service import (
         get_location,
         find_nearby_hospitals,
     )
+
 except ImportError:
+
     get_location = None
     find_nearby_hospitals = None
 
-# ------------------------------------------------------------
-# Member 11 - Smart Ranking
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 11 - SMART RANKING
+# ============================================================
 
 try:
+
     from ranking_service import (
         rank_hospitals,
     )
+
 except ImportError:
+
     rank_hospitals = None
 
-# ------------------------------------------------------------
-# Member 12 - Navigation / Route
-# ------------------------------------------------------------
+
+# ============================================================
+# MEMBER 12 - ROUTE / NAVIGATION
+# ============================================================
 
 try:
+
     from route_service import (
         get_route,
     )
+
 except ImportError:
+
     get_route = None
 
 
 # ============================================================
-# FastAPI Application
+# FASTAPI APPLICATION
 # ============================================================
 
 app = FastAPI(
     title="WellNect API",
     description=(
-        "Hospital Service Comparison and Navigation Platform"
+        "Hospital Service Comparison "
+        "and Navigation Platform"
     ),
     version="1.0.0",
+)
+
+
+# ============================================================
+# CORS - FRONTEND CONNECTION
+# ============================================================
+
+app.add_middleware(
+    CORSMiddleware,
+
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+
+    allow_credentials=True,
+
+    allow_methods=["*"],
+
+    allow_headers=["*"],
 )
 
 
@@ -116,11 +149,12 @@ app = FastAPI(
     tags=["General"],
 )
 def home():
+
     return {
         "project": "WellNect",
         "tagline": "Find. Compare. Connect.",
         "status": "API is running successfully",
-        "members": "1-13",
+        "version": "1.0.0",
         "authentication": False,
     }
 
@@ -130,6 +164,7 @@ def home():
     tags=["General"],
 )
 def health_check():
+
     return {
         "status": "healthy",
         "message": (
@@ -143,11 +178,13 @@ def health_check():
     tags=["General"],
 )
 def about():
+
     return {
         "name": "WellNect",
         "version": "1.0.0",
         "purpose": (
-            "Hospital Service Comparison and Navigation"
+            "Hospital Service Comparison "
+            "and Navigation"
         ),
         "authentication": (
             "Frontend demo login only"
@@ -156,7 +193,7 @@ def about():
 
 
 # ============================================================
-# DATABASE
+# DATABASE HEALTH
 # ============================================================
 
 @app.get(
@@ -166,12 +203,12 @@ def about():
 def database_health(
     db: Session = Depends(get_db),
 ):
-    """
-    Check whether the PostgreSQL database is reachable.
-    """
 
     try:
-        db.execute(text("SELECT 1"))
+
+        db.execute(
+            text("SELECT 1")
+        )
 
         return {
             "status": "healthy",
@@ -187,6 +224,10 @@ def database_health(
         }
 
 
+# ============================================================
+# DATABASE STATUS
+# ============================================================
+
 @app.get(
     "/database/status",
     tags=["Database"],
@@ -194,13 +235,12 @@ def database_health(
 def database_status(
     db: Session = Depends(get_db),
 ):
-    """
-    Return database integration status and record counts.
-    """
 
     try:
 
-        db.execute(text("SELECT 1"))
+        db.execute(
+            text("SELECT 1")
+        )
 
         hospital_count = (
             db.query(Hospital).count()
@@ -244,7 +284,7 @@ def database_status(
 
 
 # ============================================================
-# HOSPITALS
+# GET ALL HOSPITALS
 # ============================================================
 
 @app.get(
@@ -254,9 +294,6 @@ def database_status(
 def get_hospitals(
     db: Session = Depends(get_db),
 ):
-    """
-    Return all hospitals.
-    """
 
     hospitals = (
         db.query(Hospital)
@@ -268,12 +305,7 @@ def get_hospitals(
 
 
 # ============================================================
-# MEMBER 2 - HOSPITAL SEARCH
-#
-# IMPORTANT:
-# This route must appear before:
-#
-# /hospitals/{hospital_id}
+# HOSPITAL SEARCH
 # ============================================================
 
 @app.get(
@@ -285,9 +317,14 @@ def search_hospital_endpoint(
     city: str | None = None,
     db: Session = Depends(get_db),
 ):
+
     """
-    Search hospitals by name, city,
-    address, or contact.
+    Search hospitals by:
+
+    - Name
+    - City
+    - Address
+    - Contact
     """
 
     return search_hospitals(
@@ -298,7 +335,7 @@ def search_hospital_endpoint(
 
 
 # ============================================================
-# MEMBER 3 - SERVICE AVAILABILITY
+# SERVICE AVAILABILITY
 # ============================================================
 
 @app.get(
@@ -309,15 +346,16 @@ def search_availability_endpoint(
     services: list[str] = Query(
         ...,
         description=(
-            "Required services. "
+            "Required medical services. "
             "Example: MRI, Emergency"
         ),
     ),
     db: Session = Depends(get_db),
 ):
+
     """
-    Find hospitals where ALL requested services
-    are marked as Available.
+    Find hospitals where ALL requested
+    services are available.
     """
 
     return find_hospitals_by_services(
@@ -327,12 +365,7 @@ def search_availability_endpoint(
 
 
 # ============================================================
-# MEMBER 8 - HOSPITAL COMPARISON
-#
-# IMPORTANT:
-# This route must appear before:
-#
-# /hospitals/{hospital_id}
+# HOSPITAL COMPARISON
 # ============================================================
 
 @app.get(
@@ -350,23 +383,41 @@ def compare_hospital_endpoint(
     services: list[str] | None = Query(
         None,
         description=(
-            "Optional requested medical services. "
-            "Example: MRI, Emergency"
+            "Optional medical services."
         ),
     ),
     db: Session = Depends(get_db),
 ):
-    """
-    Compare 2 to 4 hospitals.
 
-    The comparison considers:
+    """
+    Compare hospitals using:
 
     - Hospital information
-    - Hospital rating
+    - Rating
     - Requested service availability
     - Service match percentage
     - Comparison ranking
     """
+
+    if len(ids) < 2:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "At least 2 hospitals "
+                "are required for comparison."
+            ),
+        )
+
+    if len(ids) > 4:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "A maximum of 4 hospitals "
+                "can be compared."
+            ),
+        )
 
     try:
 
@@ -385,7 +436,7 @@ def compare_hospital_endpoint(
 
 
 # ============================================================
-# MEMBER 9 - LOCATION
+# LOCATION
 # ============================================================
 
 @app.get(
@@ -402,20 +453,40 @@ def location_endpoint(
         description="User longitude",
     ),
 ):
-    """
-    Return the supplied user location.
 
-    Example:
-
-        /location?latitude=12.9716&longitude=77.5946
     """
+    Return the user's location.
+    """
+
+    if not -90 <= latitude <= 90:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid latitude.",
+        )
+
+    if not -180 <= longitude <= 180:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid longitude.",
+        )
 
     if get_location is not None:
 
-        return get_location(
-            latitude=latitude,
-            longitude=longitude,
-        )
+        try:
+
+            return get_location(
+                latitude=latitude,
+                longitude=longitude,
+            )
+
+        except TypeError:
+
+            return get_location(
+                latitude,
+                longitude,
+            )
 
     return {
         "status": "success",
@@ -425,12 +496,7 @@ def location_endpoint(
 
 
 # ============================================================
-# MEMBER 10 - NEARBY HOSPITALS
-#
-# IMPORTANT:
-# This route must appear before:
-#
-# /hospitals/{hospital_id}
+# NEARBY HOSPITALS
 # ============================================================
 
 @app.get(
@@ -449,32 +515,110 @@ def nearby_hospitals_endpoint(
     radius: float = Query(
         10.0,
         gt=0,
-        description="Search radius in kilometers",
+        le=50,
+        description=(
+            "Search radius in kilometers."
+        ),
+    ),
+    service: str | None = Query(
+        None,
+        description=(
+            "Optional medical service."
+        ),
     ),
     db: Session = Depends(get_db),
 ):
+
     """
-    Find hospitals within the requested radius.
+    Find real nearby hospitals.
+
+    The location_service module is responsible
+    for retrieving nearby hospital information.
     """
+
+    # Validate latitude
+
+    if not -90 <= latitude <= 90:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid latitude.",
+        )
+
+    # Validate longitude
+
+    if not -180 <= longitude <= 180:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid longitude.",
+        )
+
+    # Validate radius
+
+    if radius <= 0 or radius > 50:
+
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Radius must be greater than 0 "
+                "and less than or equal to 50 km."
+            ),
+        )
 
     if find_nearby_hospitals is None:
 
         raise HTTPException(
             status_code=500,
             detail=(
-                "Nearby hospital service is not "
-                "available."
+                "Nearby hospital service is "
+                "not available. Check "
+                "location_service.py."
             ),
         )
 
     try:
 
-        return find_nearby_hospitals(
+        result = find_nearby_hospitals(
             db=db,
             latitude=latitude,
             longitude=longitude,
             radius=radius,
+            service=service,
         )
+
+        return result
+
+    except TypeError:
+
+        # Backward compatibility if the function
+        # does not yet support "service".
+
+        try:
+
+            return find_nearby_hospitals(
+                db=db,
+                latitude=latitude,
+                longitude=longitude,
+                radius=radius,
+            )
+
+        except ValueError as error:
+
+            raise HTTPException(
+                status_code=400,
+                detail=str(error),
+            )
+
+        except Exception as error:
+
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Nearby hospital search failed: "
+                    f"{str(error)}"
+                ),
+            )
 
     except ValueError as error:
 
@@ -483,14 +627,19 @@ def nearby_hospitals_endpoint(
             detail=str(error),
         )
 
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Nearby hospital search failed: "
+                f"{str(error)}"
+            ),
+        )
+
 
 # ============================================================
-# MEMBER 11 - SMART HOSPITAL RANKING
-#
-# IMPORTANT:
-# This route must appear before:
-#
-# /hospitals/{hospital_id}
+# SMART HOSPITAL RANKING
 # ============================================================
 
 @app.get(
@@ -515,13 +664,17 @@ def ranked_hospital_endpoint(
     radius: float = Query(
         10.0,
         gt=0,
-        description="Maximum distance in kilometers",
+        le=50,
+        description=(
+            "Maximum distance in kilometers."
+        ),
     ),
     db: Session = Depends(get_db),
 ):
+
     """
-    Return hospitals ranked using the
-    WellNect smart ranking system.
+    Return hospitals ranked by the
+    WellNect ranking engine.
     """
 
     if rank_hospitals is None:
@@ -529,8 +682,9 @@ def ranked_hospital_endpoint(
         raise HTTPException(
             status_code=500,
             detail=(
-                "Hospital ranking service is "
-                "not available."
+                "Hospital ranking service "
+                "is not available. Check "
+                "ranking_service.py."
             ),
         )
 
@@ -544,6 +698,34 @@ def ranked_hospital_endpoint(
             radius=radius,
         )
 
+    except TypeError:
+
+        try:
+
+            return rank_hospitals(
+                db=db,
+                latitude=latitude,
+                longitude=longitude,
+                services=services,
+            )
+
+        except ValueError as error:
+
+            raise HTTPException(
+                status_code=400,
+                detail=str(error),
+            )
+
+        except Exception as error:
+
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Hospital ranking failed: "
+                    f"{str(error)}"
+                ),
+            )
+
     except ValueError as error:
 
         raise HTTPException(
@@ -551,9 +733,19 @@ def ranked_hospital_endpoint(
             detail=str(error),
         )
 
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Hospital ranking failed: "
+                f"{str(error)}"
+            ),
+        )
+
 
 # ============================================================
-# MEMBER 12 - ROUTE / NAVIGATION
+# ROUTE / NAVIGATION
 # ============================================================
 
 @app.get(
@@ -578,24 +770,50 @@ def route_endpoint(
         description="Destination longitude",
     ),
 ):
-    """
-    Calculate a route between the user and
-    the selected hospital.
 
-    Returns:
-
-    - Distance
-    - Duration
-    - Navigation URL
-    - Turn-by-turn directions
     """
+    Calculate route from user to hospital.
+    """
+
+    # Validate starting coordinates
+
+    if not -90 <= start_latitude <= 90:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid starting latitude.",
+        )
+
+    if not -180 <= start_longitude <= 180:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid starting longitude.",
+        )
+
+    # Validate destination coordinates
+
+    if not -90 <= destination_latitude <= 90:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid destination latitude.",
+        )
+
+    if not -180 <= destination_longitude <= 180:
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid destination longitude.",
+        )
 
     if get_route is None:
 
         raise HTTPException(
             status_code=500,
             detail=(
-                "Route service is not available."
+                "Route service is not available. "
+                "Check route_service.py."
             ),
         )
 
@@ -608,6 +826,34 @@ def route_endpoint(
             destination_longitude=destination_longitude,
         )
 
+    except TypeError:
+
+        try:
+
+            return get_route(
+                start_latitude,
+                start_longitude,
+                destination_latitude,
+                destination_longitude,
+            )
+
+        except ValueError as error:
+
+            raise HTTPException(
+                status_code=400,
+                detail=str(error),
+            )
+
+        except Exception as error:
+
+            raise HTTPException(
+                status_code=500,
+                detail=(
+                    "Route calculation failed: "
+                    f"{str(error)}"
+                ),
+            )
+
     except ValueError as error:
 
         raise HTTPException(
@@ -615,11 +861,19 @@ def route_endpoint(
             detail=str(error),
         )
 
+    except Exception as error:
+
+        raise HTTPException(
+            status_code=500,
+            detail=(
+                "Route calculation failed: "
+                f"{str(error)}"
+            ),
+        )
+
 
 # ============================================================
 # GET HOSPITAL BY ID
-#
-# KEEP THIS AFTER ALL STATIC / SPECIAL HOSPITAL ROUTES.
 # ============================================================
 
 @app.get(
@@ -630,9 +884,6 @@ def get_hospital(
     hospital_id: int,
     db: Session = Depends(get_db),
 ):
-    """
-    Return a hospital using its ID.
-    """
 
     hospital = (
         db.query(Hospital)
@@ -644,13 +895,13 @@ def get_hospital(
 
     if hospital is None:
 
-        return {
-            "status": "not_found",
-            "message": (
+        raise HTTPException(
+            status_code=404,
+            detail=(
                 f"Hospital {hospital_id} "
                 "was not found."
             ),
-        }
+        )
 
     return hospital
 
@@ -667,11 +918,8 @@ def get_hospitals_by_city(
     city: str,
     db: Session = Depends(get_db),
 ):
-    """
-    Return hospitals located in a specific city.
-    """
 
-    return (
+    hospitals = (
         db.query(Hospital)
         .filter(
             Hospital.city.ilike(city)
@@ -681,3 +929,5 @@ def get_hospitals_by_city(
         )
         .all()
     )
+
+    return hospitals
